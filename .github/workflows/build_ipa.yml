@@ -1,0 +1,44 @@
+name: Build iOS IPA
+on: [push, workflow_dispatch]
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install kivy-ios & dependencies
+        run: |
+          brew install autoconf automake libtool pkg-config
+          pip install kivy-ios cython
+      - name: Build iOS Recipes
+        run: |
+          toolchain build python3 kivy pillow
+      - name: Bundle Pure-Python UnityPy & App
+        run: |
+          mkdir -p app_src
+          cp main.py app_src/
+          git clone --depth 1 https://github.com temp_up
+          cp -r temp_up/UnityPy app_src/
+          toolchain create MLBBConverter app_src
+      - name: Enable iPhone Files App Access in Info.plist
+        run: |
+          PLIST="MLBBConverter-ios/MLBBConverter-Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST" || true
+      - name: Build Unsigned .ipa via Xcode
+        run: |
+          xcodebuild -project MLBBConverter-ios/MLBBConverter.xcodeproj \
+            -scheme MLBBConverter -configuration Release -sdk iphoneos \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR=$PWD/build
+          mkdir -p Payload
+          cp -r build/MLBBConverter.app Payload/
+          zip -r MLBBConverter.ipa Payload
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MLBBConverter-ipa
+          path: MLBBConverter.ipa
