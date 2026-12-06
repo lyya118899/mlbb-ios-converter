@@ -1,20 +1,81 @@
-import os, zipfile, shutil
+import os, json, zipfile, shutil, urllib.request
+from datetime import datetime
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
+from kivy.uix.textinput import TextInput
 from kivy.uix.filechooser import FileChooserListView
 from kivy.uix.popup import Popup
 import UnityPy
 
+# ដាក់ Link Raw នៃឯកសារ keys.json របស់អ្នកនៅទីនេះ (ឧ. https://githubusercontent.com)
+KEYS_URL = "https://githubusercontent.com"
+
 class MLBBConverterApp(App):
     def build(self):
+        self.key_file = os.path.join(self.user_data_dir, "saved_key.txt")
+        self.root_box = BoxLayout(orientation="vertical", padding=30, spacing=20)
+        
+        # ពិនិត្យមើលថាតើធ្លាប់បានបញ្ចូល Key ហើយឬនៅ
+        saved_key = ""
+        if os.path.exists(self.key_file):
+            with open(self.key_file, "r") as f:
+                saved_key = f.read().strip()
+                
+        if saved_key and self.verify_key(saved_key)[0]:
+            self.show_converter_ui()
+        else:
+            self.show_login_ui()
+            
+        return self.root_box
+
+    def verify_key(self, user_key):
+        try:
+            req = urllib.request.urlopen(KEYS_URL, timeout=10)
+            keys_data = json.loads(req.read().decode("utf-8"))
+            if user_key not in keys_data:
+                return False, "Key មិនត្រឹមត្រូវទេ (Invalid Key)!"
+            
+            exp_date = datetime.strptime(keys_data[user_key], "%Y-%m-%d")
+            if datetime.now() > exp_date:
+                return False, f"Key ផុតកំណត់ហើយ ({keys_data[user_key]})!"
+                
+            return True, f"សុពលភាពដល់៖ {keys_data[user_key]}"
+        except Exception as e:
+            return False, "មិនអាចភ្ជាប់អ៊ីនធឺណិតដើម្បីឆែក Key បានទេ!"
+
+    def show_login_ui(self):
+        self.root_box.clear_widgets()
+        self.login_status = Label(text="សូមបញ្ចូល License Key ដើម្បីប្រើប្រាស់ App", size_hint=(1, 0.25), halign="center")
+        self.key_input = TextInput(hint_text="បញ្ចូល Key នៅទីនេះ...", multiline=False, size_hint=(1, 0.15), font_size=18)
+        btn_check = Button(text="Activate License", background_color=(0.04, 0.52, 1, 1), size_hint=(1, 0.2))
+        btn_check.bind(on_release=self.on_activate)
+
+        self.root_box.add_widget(self.login_status)
+        self.root_box.add_widget(self.key_input)
+        self.root_box.add_widget(btn_check)
+
+    def on_activate(self, inst):
+        entered = self.key_input.text.strip()
+        if not entered:
+            self.login_status.text = "សូមវាយបញ្ចូល Key ជាមុនសិន!"
+            return
+        self.login_status.text = "កំពុងផ្ទៀងផ្ទាត់ Key..."
+        valid, msg = self.verify_key(entered)
+        if valid:
+            with open(self.key_file, "w") as f:
+                f.write(entered)
+            self.show_converter_ui()
+        else:
+            self.login_status.text = msg
+
+    def show_converter_ui(self):
+        self.root_box.clear_widgets()
         self.android_zip = ""
         self.ios_zip = ""
 
-        layout = BoxLayout(orientation="vertical", padding=30, spacing=20)
         self.status = Label(text="Put .zip files in On My iPhone > MLBBConverter\nthen tap below to pick them", size_hint=(1, 0.25), halign="center")
-
         btn_a = Button(text="1. Pick Android Script (.zip)", size_hint=(1, 0.2))
         btn_a.bind(on_release=lambda x: self.pick_file("android"))
 
@@ -24,11 +85,10 @@ class MLBBConverterApp(App):
         btn_go = Button(text="Convert to iOS .zip", background_color=(0.04, 0.52, 1, 1), size_hint=(1, 0.25))
         btn_go.bind(on_release=self.convert)
 
-        layout.add_widget(self.status)
-        layout.add_widget(btn_a)
-        layout.add_widget(btn_i)
-        layout.add_widget(btn_go)
-        return layout
+        self.root_box.add_widget(self.status)
+        self.root_box.add_widget(btn_a)
+        self.root_box.add_widget(btn_i)
+        self.root_box.add_widget(btn_go)
 
     def pick_file(self, mode):
         start_dir = os.path.expanduser("~/Documents")
